@@ -9,114 +9,739 @@
 <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#10151d;--panel:#171f2a;--line:#283444;--txt:#e8edf4;--muted:#93a2b5;--green:#19b887;--red:#e35d6a;--yellow:#e7b84b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px -apple-system,BlinkMacSystemFont,Arial}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px -apple-system,BlinkMacSystemFont,Arial}
 header{padding:12px 14px;background:#131b25;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-h1{font-size:15px;margin:0;font-weight:700}.status{font-size:11px;color:var(--yellow)}
+h1{font-size:15px;margin:0;font-weight:700}
+.status{font-size:11px;color:var(--yellow)}
 .toolbar{display:flex;gap:7px;padding:9px;overflow:auto;background:var(--panel);border-bottom:1px solid var(--line)}
 button,select{background:#202b39;color:var(--txt);border:1px solid #344255;border-radius:7px;padding:8px 10px;font-size:12px;white-space:nowrap}
 button.active{border-color:var(--green);color:var(--green)}
-#pricebar{padding:10px 13px;display:flex;align-items:baseline;gap:10px}#price{font-size:24px;font-weight:700}#change{font-size:12px}
-#chart{height:390px;width:100%}.panel{margin:8px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
-.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.metric small{display:block;color:var(--muted);font-size:10px;margin-bottom:4px}.metric b{font-size:13px}
+.drawbar{display:flex;gap:6px;padding:8px;overflow-x:auto;background:#121a24;border-bottom:1px solid var(--line)}
+.drawbar button{font-size:11px;padding:8px 9px}
+.drawbar button.active{background:#173b35;border-color:var(--green);color:var(--green)}
+#pricebar{padding:10px 13px;display:flex;align-items:baseline;gap:10px}
+#price{font-size:24px;font-weight:700}
+#change{font-size:12px}
+#chart{height:390px;width:100%;position:relative;touch-action:pan-y}
+#drawCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none;touch-action:none}
+#chart.drawing #drawCanvas{pointer-events:auto;touch-action:none;cursor:crosshair}
+.panel{margin:8px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.metric small{display:block;color:var(--muted);font-size:10px;margin-bottom:4px}
+.metric b{font-size:13px}
 .section-title{font-size:12px;color:var(--muted);margin:0 0 8px}
-.book{display:grid;grid-template-columns:1fr 1fr;gap:10px;font:11px ui-monospace,monospace}.bookhead{color:var(--muted);display:flex;justify-content:space-between;margin-bottom:5px}.row{display:flex;justify-content:space-between;padding:2px 0}.bid{color:var(--green)}.ask{color:var(--red)}
-#liq{max-height:150px;overflow:auto;font-size:11px}.liqrow{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
+.book{display:grid;grid-template-columns:1fr 1fr;gap:10px;font:11px ui-monospace,monospace}
+.bookhead{color:var(--muted);display:flex;justify-content:space-between;margin-bottom:5px}
+.row{display:flex;justify-content:space-between;padding:2px 0}
+.bid{color:var(--green)}
+.ask{color:var(--red)}
+#liq{max-height:150px;overflow:auto;font-size:11px}
+.liqrow{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
 .note{font-size:10px;color:var(--muted);line-height:1.45}
+.drawhint{font-size:10px;color:var(--yellow);padding:5px 10px;background:#171f2a;display:none}
+.drawhint.show{display:block}
 @media(min-width:700px){main{max-width:900px;margin:auto}#chart{height:520px}}
 </style>
 </head>
 <body>
-<header><h1>BINANCE GRAFİK TERMİNALİ</h1><span class="status" id="status">Bağlanıyor…</span></header>
+
+<header>
+<h1>BINANCE GRAFİK TERMİNALİ</h1>
+<span class="status" id="status">Bağlanıyor…</span>
+</header>
+
 <div class="toolbar">
-<select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>BNBUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option><option>ADAUSDT</option><option>LINKUSDT</option><option>AVAXUSDT</option></select>
-<select id="tf"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option><option>1w</option></select>
-<button id="ema7" class="active">EMA 7</button><button id="ema25" class="active">EMA 25</button><button id="ema50" class="active">EMA 50</button>
+<select id="symbol">
+<option>BTCUSDT</option><option>ETHUSDT</option><option>BNBUSDT</option>
+<option>SOLUSDT</option><option>XRPUSDT</option><option>ADAUSDT</option>
+<option>LINKUSDT</option><option>AVAXUSDT</option>
+</select>
+<select id="tf">
+<option>1m</option><option>5m</option><option selected>15m</option>
+<option>1h</option><option>4h</option><option>1d</option><option>1w</option>
+</select>
+<button id="ema7" class="active">EMA 7</button>
+<button id="ema25" class="active">EMA 25</button>
+<button id="ema50" class="active">EMA 50</button>
 </div>
+
+<div class="drawbar">
+<button data-tool="cursor" class="active">↖ İmleç</button>
+<button data-tool="horizontal">— Yatay</button>
+<button data-tool="trend">╱ Trend</button>
+<button data-tool="fib">Fib</button>
+<button data-tool="rectangle">▱ Dikdörtgen</button>
+<button data-tool="vertical">│ Dikey</button>
+<button data-tool="text">T Metin</button>
+<button data-tool="measure">↔ Ölçüm</button>
+<button id="undoDraw">↶ Geri al</button>
+<button id="clearDraw">Sil</button>
+</div>
+
+<div class="drawhint" id="drawhint">Çizim modu açık. Grafikte başlangıç ve bitiş noktalarına dokun.</div>
+
 <main>
-<div id="pricebar"><span id="price">—</span><span id="change">Binance USDⓈ-M</span></div>
-<div id="chart"></div>
-<div class="panel metrics">
- <div class="metric"><small>OPEN INTEREST</small><b id="oi">—</b></div>
- <div class="metric"><small>FUNDING</small><b id="funding">—</b></div>
- <div class="metric"><small>SON İŞLEM</small><b id="lasttrade">—</b></div>
+<div id="pricebar">
+<span id="price">—</span>
+<span id="change">Binance USDⓈ-M</span>
 </div>
-<div class="panel"><p class="section-title">EMİR DEFTERİ — İLK 10 KADEME</p><div class="book"><div><div class="bookhead"><span>ALICI</span><span>MİKTAR</span></div><div id="bids"></div></div><div><div class="bookhead"><span>SATICI</span><span>MİKTAR</span></div><div id="asks"></div></div></div></div>
-<div class="panel"><p class="section-title">GERÇEKLEŞEN LİKİDASYONLAR</p><div id="liq"><span class="note">Veri bekleniyor…</span></div><p class="note">Binance'in yayınladığı likidasyon olaylarıdır. Gelecekteki likidasyon seviyelerini veya tüm borsaların toplamını göstermez.</p></div>
-<div class="panel"><p class="section-title">RSI (14)</p><div id="rsi" style="height:100px"></div></div>
-<div class="panel"><p class="section-title">KULLANIM NOTU</p><p class="note">Veriler Binance USDⓈ-M Futures herkese açık piyasa akışlarından gelir; API anahtarı gerekmez. Emir defteri görünen limit emirlerini gösterir, kesin alım-satım taahhüdü değildir. Uygulama açıkken canlı güncellenir; iPhone arka planda uygulamayı askıya alırsa akış durabilir.</p></div>
+
+<div id="chart"></div>
+
+<div class="panel metrics">
+<div class="metric"><small>OPEN INTEREST</small><b id="oi">—</b></div>
+<div class="metric"><small>FUNDING</small><b id="funding">—</b></div>
+<div class="metric"><small>SON İŞLEM</small><b id="lasttrade">—</b></div>
+</div>
+
+<div class="panel">
+<p class="section-title">EMİR DEFTERİ — İLK 10 KADEME</p>
+<div class="book">
+<div>
+<div class="bookhead"><span>ALICI</span><span>MİKTAR</span></div>
+<div id="bids"></div>
+</div>
+<div>
+<div class="bookhead"><span>SATICI</span><span>MİKTAR</span></div>
+<div id="asks"></div>
+</div>
+</div>
+</div>
+
+<div class="panel">
+<p class="section-title">GERÇEKLEŞEN LİKİDASYONLAR</p>
+<div id="liq"><span class="note">Veri bekleniyor…</span></div>
+<p class="note">Binance'in yayınladığı likidasyon olaylarıdır. Gelecekteki likidasyon seviyelerini veya tüm borsaların toplamını göstermez.</p>
+</div>
+
+<div class="panel">
+<p class="section-title">RSI (14)</p>
+<div id="rsi" style="height:100px"></div>
+</div>
+
+<div class="panel">
+<p class="section-title">KULLANIM NOTU</p>
+<p class="note">Veriler Binance USDⓈ-M Futures herkese açık piyasa akışlarından gelir; API anahtarı gerekmez. Emir defteri görünen limit emirlerini gösterir, kesin alım-satım taahhüdü değildir. Uygulama açıkken canlı güncellenir; iPhone arka planda uygulamayı askıya alırsa akış durabilir.</p>
+</div>
 </main>
+
 <script>
 const $=id=>document.getElementById(id);
-let symbol='BTCUSDT',tf='15m', sockets=[], candles=[], candleSeries, volumeSeries, emaSeries={}, rsiSeries, chart, rsiChart, orderbook={bids:[],asks:[]}, toggles={7:true,25:true,50:true};
+
+let symbol='BTCUSDT',tf='15m',sockets=[],candles=[];
+let candleSeries,volumeSeries,emaSeries={},rsiSeries,chart,rsiChart;
+let orderbook={bids:[],asks:[]},toggles={7:true,25:true,50:true};
+
+let drawTool='cursor';
+let drawings=[];
+let draft=null;
+let drawCanvas,drawCtx;
+let selectedDrawing=-1;
+
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
+
 function setStatus(s){$('status').textContent=s}
-function closeSockets(){sockets.forEach(s=>{try{s.close()}catch(e){}});sockets=[]}
-function ema(vals,p){let k=2/(p+1),out=[],prev=null;for(let v of vals){prev=prev===null?v:v*k+prev*(1-k);out.push(prev)}return out}
-function calcRSI(vals,p=14){let out=[],g=0,l=0;for(let i=0;i<vals.length;i++){if(i===0){out.push(50);continue}let d=vals[i]-vals[i-1],up=Math.max(d,0),dn=Math.max(-d,0);if(i<=p){g+=up/p;l+=dn/p}else{g=(g*(p-1)+up)/p;l=(l*(p-1)+dn)/p}out.push(l===0?100:100-100/(1+g/l))}return out}
+
+function closeSockets(){
+sockets.forEach(s=>{try{s.close()}catch(e){}});
+sockets=[];
+}
+
+function ema(vals,p){
+let k=2/(p+1),out=[],prev=null;
+for(let v of vals){
+prev=prev===null?v:v*k+prev*(1-k);
+out.push(prev);
+}
+return out;
+}
+
+function calcRSI(vals,p=14){
+let out=[],g=0,l=0;
+for(let i=0;i<vals.length;i++){
+if(i===0){out.push(50);continue}
+let d=vals[i]-vals[i-1],up=Math.max(d,0),dn=Math.max(-d,0);
+if(i<=p){g+=up/p;l+=dn/p}
+else{g=(g*(p-1)+up)/p;l=(l*(p-1)+dn)/p}
+out.push(l===0?100:100-100/(1+g/l));
+}
+return out;
+}
+
 function initCharts(){
- const common={layout:{background:{type:'solid',color:'#10151d'},textColor:'#93a2b5'},grid:{vertLines:{color:'#1d2936'},horzLines:{color:'#1d2936'}},rightPriceScale:{borderColor:'#283444'},timeScale:{borderColor:'#283444',timeVisible:true,secondsVisible:false},crosshair:{mode:1}};
- chart=LightweightCharts.createChart($('chart'),{...common,width:$('chart').clientWidth,height:$('chart').clientHeight});
- candleSeries=chart.addSeries(LightweightCharts.CandlestickSeries,{upColor:'#19b887',downColor:'#e35d6a',borderVisible:false,wickUpColor:'#19b887',wickDownColor:'#e35d6a'});
- volumeSeries=chart.addSeries(LightweightCharts.HistogramSeries,{priceFormat:{type:'volume'},priceScaleId:''});volumeSeries.priceScale().applyOptions({scaleMargins:{top:.82,bottom:0}});
- [7,25,50].forEach((p,i)=>emaSeries[p]=chart.addSeries(LightweightCharts.LineSeries,{color:['#e7b84b','#5aa7ff','#c58aff'][i],lineWidth:1,priceLineVisible:false,lastValueVisible:false}));
- rsiChart=LightweightCharts.createChart($('rsi'),{...common,width:$('rsi').clientWidth,height:100,rightPriceScale:{borderColor:'#283444'},timeScale:{visible:false}});
- rsiSeries=rsiChart.addSeries(LightweightCharts.LineSeries,{color:'#b78cff',lineWidth:2,priceLineVisible:false});rsiSeries.createPriceLine({price:70,color:'#e35d6a',lineStyle:2});rsiSeries.createPriceLine({price:30,color:'#19b887',lineStyle:2});
- new ResizeObserver(()=>{chart.applyOptions({width:$('chart').clientWidth});rsiChart.applyOptions({width:$('rsi').clientWidth})}).observe($('chart'));
+const common={
+layout:{background:{type:'solid',color:'#10151d'},textColor:'#93a2b5'},
+grid:{vertLines:{color:'#1d2936'},horzLines:{color:'#1d2936'}},
+rightPriceScale:{borderColor:'#283444'},
+timeScale:{borderColor:'#283444',timeVisible:true,secondsVisible:false},
+crosshair:{mode:1}
+};
+
+chart=LightweightCharts.createChart($('chart'),{
+...common,
+width:$('chart').clientWidth,
+height:$('chart').clientHeight
+});
+
+candleSeries=chart.addSeries(LightweightCharts.CandlestickSeries,{
+upColor:'#19b887',
+downColor:'#e35d6a',
+borderVisible:false,
+wickUpColor:'#19b887',
+wickDownColor:'#e35d6a'
+});
+
+volumeSeries=chart.addSeries(LightweightCharts.HistogramSeries,{
+priceFormat:{type:'volume'},
+priceScaleId:''
+});
+
+volumeSeries.priceScale().applyOptions({
+scaleMargins:{top:.82,bottom:0}
+});
+
+[7,25,50].forEach((p,i)=>{
+emaSeries[p]=chart.addSeries(LightweightCharts.LineSeries,{
+color:['#e7b84b','#5aa7ff','#c58aff'][i],
+lineWidth:1,
+priceLineVisible:false,
+lastValueVisible:false
+});
+});
+
+rsiChart=LightweightCharts.createChart($('rsi'),{
+...common,
+width:$('rsi').clientWidth,
+height:100,
+rightPriceScale:{borderColor:'#283444'},
+timeScale:{visible:false}
+});
+
+rsiSeries=rsiChart.addSeries(LightweightCharts.LineSeries,{
+color:'#b78cff',
+lineWidth:2,
+priceLineVisible:false
+});
+
+rsiSeries.createPriceLine({price:70,color:'#e35d6a',lineStyle:2});
+rsiSeries.createPriceLine({price:30,color:'#19b887',lineStyle:2});
+
+new ResizeObserver(()=>{
+chart.applyOptions({
+width:$('chart').clientWidth,
+height:$('chart').clientHeight
+});
+rsiChart.applyOptions({width:$('rsi').clientWidth});
+resizeDrawCanvas();
+}).observe($('chart'));
+
+initDrawing();
 }
+
 function updateIndicators(){
- if(!candles.length)return;let closes=candles.map(x=>x.close),times=candles.map(x=>x.time);
- [7,25,50].forEach(p=>{let vals=ema(closes,p);emaSeries[p].setData(vals.map((v,i)=>({time:times[i],value:v})));emaSeries[p].applyOptions({visible:toggles[p]})});
- let r=calcRSI(closes);rsiSeries.setData(r.map((v,i)=>({time:times[i],value:v})));
+if(!candles.length)return;
+
+let closes=candles.map(x=>x.close);
+let times=candles.map(x=>x.time);
+
+[7,25,50].forEach(p=>{
+let vals=ema(closes,p);
+emaSeries[p].setData(vals.map((v,i)=>({time:times[i],value:v})));
+emaSeries[p].applyOptions({visible:toggles[p]});
+});
+
+let r=calcRSI(closes);
+rsiSeries.setData(r.map((v,i)=>({time:times[i],value:v})));
 }
+
+/* ÇİZİM ARAÇLARI */
+
+function drawingKey(){
+return 'binance_drawings_'+symbol+'_'+tf;
+}
+
+function loadDrawings(){
+try{
+drawings=JSON.parse(localStorage.getItem(drawingKey())||'[]');
+}catch(e){drawings=[]}
+renderDrawings();
+}
+
+function saveDrawings(){
+try{
+localStorage.setItem(drawingKey(),JSON.stringify(drawings));
+}catch(e){
+console.warn('Çizimler kaydedilemedi',e);
+}
+}
+
+function initDrawing(){
+drawCanvas=document.createElement('canvas');
+drawCanvas.id='drawCanvas';
+$('chart').appendChild(drawCanvas);
+drawCtx=drawCanvas.getContext('2d');
+
+drawCanvas.addEventListener('pointerdown',drawingStart);
+drawCanvas.addEventListener('pointermove',drawingMove);
+drawCanvas.addEventListener('pointerup',drawingEnd);
+drawCanvas.addEventListener('pointercancel',drawingEnd);
+
+resizeDrawCanvas();
+loadDrawings();
+}
+
+function resizeDrawCanvas(){
+if(!drawCanvas)return;
+
+let rect=$('chart').getBoundingClientRect();
+let dpr=window.devicePixelRatio||1;
+
+drawCanvas.width=Math.round(rect.width*dpr);
+drawCanvas.height=Math.round(rect.height*dpr);
+drawCanvas.style.width=rect.width+'px';
+drawCanvas.style.height=rect.height+'px';
+
+drawCtx.setTransform(dpr,0,0,dpr,0,0);
+renderDrawings();
+}
+
+function setDrawTool(tool){
+drawTool=tool;
+document.querySelectorAll('[data-tool]').forEach(b=>{
+b.classList.toggle('active',b.dataset.tool===tool);
+});
+
+$('chart').classList.toggle('drawing',tool!=='cursor');
+$('drawhint').classList.toggle('show',tool!=='cursor');
+
+if(tool==='cursor'){
+draft=null;
+renderDrawings();
+}
+}
+
+document.querySelectorAll('[data-tool]').forEach(b=>{
+b.addEventListener('click',()=>setDrawTool(b.dataset.tool));
+});
+
+$('undoDraw').onclick=()=>{
+if(draft){draft=null;renderDrawings();return}
+drawings.pop();
+saveDrawings();
+renderDrawings();
+};
+
+$('clearDraw').onclick=()=>{
+if(!confirm('Bu sembol ve zaman dilimindeki tüm çizimler silinsin mi?'))return;
+drawings=[];
+draft=null;
+saveDrawings();
+renderDrawings();
+};
+
+function pointFromEvent(e){
+let rect=drawCanvas.getBoundingClientRect();
+let x=e.clientX-rect.left;
+let y=e.clientY-rect.top;
+
+let time=chart.timeScale().coordinateToTime(x);
+let price=candleSeries.coordinateToPrice(y);
+
+if(time===null||time===undefined||price===null||price===undefined)return null;
+
+if(typeof time==='object'){
+time=Date.UTC(time.year,time.month-1,time.day)/1000;
+}
+
+return{
+x,y,
+time:Number(time),
+price:Number(price)
+};
+}
+
+function drawingStart(e){
+if(drawTool==='cursor')return;
+
+let p=pointFromEvent(e);
+if(!p)return;
+
+e.preventDefault();
+drawCanvas.setPointerCapture(e.pointerId);
+
+if(drawTool==='text'){
+let text=prompt('Grafiğe yazılacak metin:');
+if(text){
+drawings.push({type:'text',a:p,text});
+saveDrawings();
+renderDrawings();
+}
+return;
+}
+
+if(drawTool==='horizontal'||drawTool==='vertical'){
+drawings.push({type:drawTool,a:p});
+saveDrawings();
+renderDrawings();
+return;
+}
+
+draft={type:drawTool,a:p,b:p};
+renderDrawings();
+}
+
+function drawingMove(e){
+if(!draft)return;
+let p=pointFromEvent(e);
+if(!p)return;
+draft.b=p;
+renderDrawings();
+}
+
+function drawingEnd(e){
+if(!draft)return;
+
+let p=pointFromEvent(e);
+if(p)draft.b=p;
+
+if(draft.b){
+drawings.push(draft);
+saveDrawings();
+}
+
+draft=null;
+renderDrawings();
+}
+
+function xy(point){
+if(!point)return null;
+
+let x=chart.timeScale().timeToCoordinate(point.time);
+let y=candleSeries.priceToCoordinate(point.price);
+
+if(x===null||y===null||!Number.isFinite(x)||!Number.isFinite(y))return null;
+return{x,y};
+}
+
+function drawLine(a,b,color='#e7b84b',width=1.5,dash=[]){
+let p1=xy(a),p2=xy(b);
+if(!p1||!p2)return;
+
+drawCtx.beginPath();
+drawCtx.setLineDash(dash);
+drawCtx.strokeStyle=color;
+drawCtx.lineWidth=width;
+drawCtx.moveTo(p1.x,p1.y);
+drawCtx.lineTo(p2.x,p2.y);
+drawCtx.stroke();
+drawCtx.setLineDash([]);
+}
+
+function drawFib(d){
+let a=xy(d.a),b=xy(d.b);
+if(!a||!b)return;
+
+let levels=[0,0.236,0.382,0.5,0.618,0.786,1];
+let top=d.a.price,bottom=d.b.price;
+let left=Math.min(a.x,b.x),right=Math.max(a.x,b.x);
+
+levels.forEach(level=>{
+let price=top+(bottom-top)*level;
+let y=candleSeries.priceToCoordinate(price);
+if(y===null)return;
+
+drawCtx.beginPath();
+drawCtx.strokeStyle=level===0.618?'#19b887':'#e7b84b';
+drawCtx.lineWidth=level===0.618?2:1;
+drawCtx.setLineDash([4,4]);
+drawCtx.moveTo(left,y);
+drawCtx.lineTo(right,y);
+drawCtx.stroke();
+drawCtx.setLineDash([]);
+
+drawCtx.fillStyle='#e8edf4';
+drawCtx.font='10px Arial';
+drawCtx.fillText((level*100).toFixed(1)+'%  '+fmt(price),right-90,y-4);
+});
+}
+
+function renderOne(d){
+if(!d)return;
+
+let a=xy(d.a);
+if(!a)return;
+
+if(d.type==='horizontal'){
+drawCtx.beginPath();
+drawCtx.strokeStyle='#e7b84b';
+drawCtx.lineWidth=1.5;
+drawCtx.moveTo(0,a.y);
+drawCtx.lineTo(drawCanvas.clientWidth,a.y);
+drawCtx.stroke();
+return;
+}
+
+if(d.type==='vertical'){
+drawCtx.beginPath();
+drawCtx.strokeStyle='#e7b84b';
+drawCtx.lineWidth=1.5;
+drawCtx.moveTo(a.x,0);
+drawCtx.lineTo(a.x,drawCanvas.clientHeight);
+drawCtx.stroke();
+return;
+}
+
+if(d.type==='text'){
+drawCtx.fillStyle='#e7b84b';
+drawCtx.font='bold 13px Arial';
+drawCtx.fillText(d.text,a.x+5,a.y-7);
+return;
+}
+
+let b=xy(d.b);
+if(!b)return;
+
+if(d.type==='trend'){
+drawLine(d.a,d.b,'#e7b84b',2);
+}
+
+if(d.type==='fib'){
+drawFib(d);
+}
+
+if(d.type==='rectangle'){
+drawCtx.strokeStyle='#5aa7ff';
+drawCtx.lineWidth=1.5;
+drawCtx.strokeRect(
+Math.min(a.x,b.x),
+Math.min(a.y,b.y),
+Math.abs(b.x-a.x),
+Math.abs(b.y-a.y)
+);
+}
+
+if(d.type==='measure'){
+drawLine(d.a,d.b,'#19b887',2,[5,4]);
+
+let change=((d.b.price-d.a.price)/d.a.price)*100;
+let label=fmt(d.a.price)+' → '+fmt(d.b.price)+' ('+change.toFixed(2)+'%)';
+
+drawCtx.fillStyle='#19b887';
+drawCtx.font='bold 11px Arial';
+drawCtx.fillText(label,b.x+5,b.y-8);
+}
+}
+
+function renderDrawings(){
+if(!drawCtx||!drawCanvas)return;
+
+drawCtx.clearRect(0,0,drawCanvas.width,drawCanvas.height);
+
+drawings.forEach(renderOne);
+if(draft)renderOne(draft);
+}
+
+/* PİYASA VERİLERİ */
+
 async function load(){
- closeSockets();candles=[];
- setStatus('Veri alınıyor…');
- try{
- const res=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=500`);
- if(!res.ok)throw Error('Binance veri hatası '+res.status);
- const data=await res.json();
- candles=data.map(k=>({time:Math.floor(k[0]/1000),open:+k[1],high:+k[2],low:+k[3],close:+k[4],volume:+k[5]}));
- candleSeries.setData(candles);volumeSeries.setData(candles.map(c=>({time:c.time,value:c.volume,color:c.close>=c.open?'#194e43':'#542b35'})));
- updateIndicators();chart.timeScale().fitContent();$('price').textContent=fmt(candles.at(-1).close);
- connectStreams();refreshStats();setStatus('CANLI • Binance');
- }catch(e){setStatus('Bağlantı hatası');console.error(e)}
+closeSockets();
+candles=[];
+setStatus('Veri alınıyor…');
+
+try{
+const res=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=500`);
+if(!res.ok)throw Error('Binance veri hatası '+res.status);
+
+const data=await res.json();
+
+candles=data.map(k=>({
+time:Math.floor(k[0]/1000),
+open:+k[1],
+high:+k[2],
+low:+k[3],
+close:+k[4],
+volume:+k[5]
+}));
+
+candleSeries.setData(candles);
+
+volumeSeries.setData(candles.map(c=>({
+time:c.time,
+value:c.volume,
+color:c.close>=c.open?'#194e43':'#542b35'
+})));
+
+updateIndicators();
+chart.timeScale().fitContent();
+
+$('price').textContent=fmt(candles.at(-1).close);
+
+connectStreams();
+refreshStats();
+loadDrawings();
+
+setStatus('CANLI • Binance');
+
+}catch(e){
+setStatus('Bağlantı hatası');
+console.error(e);
 }
+}
+
 function connectStreams(){
- const s=symbol.toLowerCase();
- const k=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@kline_${tf}`);sockets.push(k);
- k.onmessage=e=>{let d=JSON.parse(e.data).k,t=Math.floor(d.t/1000),c={time:t,open:+d.o,high:+d.h,low:+d.l,close:+d.c,volume:+d.v};
- let i=candles.findIndex(x=>x.time===t);if(i>=0)candles[i]=c;else candles.push(c);
- candleSeries.update(c);volumeSeries.update({time:t,value:c.volume,color:c.close>=c.open?'#194e43':'#542b35'});
- $('price').textContent=fmt(c.close);updateIndicators();
- };
- k.onclose=()=>setStatus('Grafik bağlantısı kesildi');
- const depth=new WebSocket(`wss://fstream.binance.com/public/ws/${s}@depth10@500ms`);sockets.push(depth);
- depth.onmessage=e=>{let d=JSON.parse(e.data);orderbook={bids:d.b||[],asks:d.a||[]};renderBook()};
- const liq=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@forceOrder`);sockets.push(liq);
- liq.onmessage=e=>{let d=JSON.parse(e.data).o;addLiq(d)};
- const trade=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@aggTrade`);sockets.push(trade);
- trade.onmessage=e=>{let d=JSON.parse(e.data);$('lasttrade').textContent=(d.m?'Satış ':'Alış ')+fmt(d.p)+' • '+fmt(d.q)};
- [k,depth,liq,trade].forEach(ws=>ws.onerror=()=>setStatus('Akış yeniden bağlanmalı'));
+const s=symbol.toLowerCase();
+
+const k=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@kline_${tf}`);
+sockets.push(k);
+
+k.onmessage=e=>{
+let d=JSON.parse(e.data).k;
+let t=Math.floor(d.t/1000);
+
+let c={
+time:t,
+open:+d.o,
+high:+d.h,
+low:+d.l,
+close:+d.c,
+volume:+d.v
+};
+
+let i=candles.findIndex(x=>x.time===t);
+
+if(i>=0)candles[i]=c;
+else candles.push(c);
+
+candleSeries.update(c);
+
+volumeSeries.update({
+time:t,
+value:c.volume,
+color:c.close>=c.open?'#194e43':'#542b35'
+});
+
+$('price').textContent=fmt(c.close);
+updateIndicators();
+renderDrawings();
+};
+
+k.onclose=()=>setStatus('Grafik bağlantısı kesildi');
+
+const depth=new WebSocket(`wss://fstream.binance.com/public/ws/${s}@depth10@500ms`);
+sockets.push(depth);
+
+depth.onmessage=e=>{
+let d=JSON.parse(e.data);
+orderbook={bids:d.b||[],asks:d.a||[]};
+renderBook();
+};
+
+const liq=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@forceOrder`);
+sockets.push(liq);
+
+liq.onmessage=e=>{
+let d=JSON.parse(e.data).o;
+addLiq(d);
+};
+
+const trade=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@aggTrade`);
+sockets.push(trade);
+
+trade.onmessage=e=>{
+let d=JSON.parse(e.data);
+$('lasttrade').textContent=(d.m?'Satış ':'Alış ')+fmt(d.p)+' • '+fmt(d.q);
+};
+
+[k,depth,liq,trade].forEach(ws=>{
+ws.onerror=()=>setStatus('Akış yeniden bağlanmalı');
+});
 }
+
 function renderBook(){
- $('bids').innerHTML=orderbook.bids.slice(0,10).map(x=>`<div class="row bid"><span>${fmt(x[0])}</span><span>${fmt(x[1])}</span></div>`).join('');
- $('asks').innerHTML=orderbook.asks.slice(0,10).map(x=>`<div class="row ask"><span>${fmt(x[0])}</span><span>${fmt(x[1])}</span></div>`).join('');
+$('bids').innerHTML=orderbook.bids.slice(0,10).map(x=>
+`<div class="row bid"><span>${fmt(x[0])}</span><span>${fmt(x[1])}</span></div>`
+).join('');
+
+$('asks').innerHTML=orderbook.asks.slice(0,10).map(x=>
+`<div class="row ask"><span>${fmt(x[0])}</span><span>${fmt(x[1])}</span></div>`
+).join('');
 }
+
 function addLiq(o){
- let box=$('liq'),row=document.createElement('div');row.className='liqrow';
- let side=o.S==='SELL'?'LONG tasfiye':'SHORT tasfiye';
- row.innerHTML=`<span class="${o.S==='SELL'?'ask':'bid'}">${side}</span><span>${fmt(o.ap||o.p)} • ${fmt(o.z||o.q)} BTC</span><span>${new Date(o.T).toLocaleTimeString('tr-TR')}</span>`;
- if(box.querySelector('.note'))box.innerHTML='';box.prepend(row);while(box.children.length>30)box.lastChild.remove();
+let box=$('liq');
+let row=document.createElement('div');
+row.className='liqrow';
+
+let side=o.S==='SELL'?'LONG tasfiye':'SHORT tasfiye';
+
+row.innerHTML=
+`<span class="${o.S==='SELL'?'ask':'bid'}">${side}</span>
+<span>${fmt(o.ap||o.p)} • ${fmt(o.z||o.q)} BTC</span>
+<span>${new Date(o.T).toLocaleTimeString('tr-TR')}</span>`;
+
+if(box.querySelector('.note'))box.innerHTML='';
+
+box.prepend(row);
+
+while(box.children.length>30)box.lastChild.remove();
 }
+
 async function refreshStats(){
- try{let [oi,fr]=await Promise.all([fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${symbol}`).then(r=>r.json()),fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${symbol}`).then(r=>r.json())]);
- $('oi').textContent=fmt(oi.openInterest);$('funding').textContent=(+fr.lastFundingRate*100).toFixed(4)+'%';
- }catch(e){}
+try{
+let [oi,fr]=await Promise.all([
+fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${symbol}`).then(r=>r.json()),
+fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${symbol}`).then(r=>r.json())
+]);
+
+$('oi').textContent=fmt(oi.openInterest);
+$('funding').textContent=(+fr.lastFundingRate*100).toFixed(4)+'%';
+
+}catch(e){}
 }
-$('symbol').onchange=()=>{symbol=$('symbol').value;load()};
-$('tf').onchange=()=>{tf=$('tf').value;load()};
-[7,25,50].forEach(p=>$('ema'+p).onclick=()=>{toggles[p]=!toggles[p];$('ema'+p).classList.toggle('active',toggles[p]);emaSeries[p].applyOptions({visible:toggles[p]})});
-initCharts();load();setInterval(refreshStats,15000);
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+
+/* KONTROLLER */
+
+$('symbol').onchange=()=>{
+symbol=$('symbol').value;
+load();
+};
+
+$('tf').onchange=()=>{
+tf=$('tf').value;
+load();
+};
+
+[7,25,50].forEach(p=>{
+$('ema'+p).onclick=()=>{
+toggles[p]=!toggles[p];
+$('ema'+p).classList.toggle('active',toggles[p]);
+emaSeries[p].applyOptions({visible:toggles[p]});
+};
+});
+
+document.addEventListener('keydown',e=>{
+if(e.key==='Escape')setDrawTool('cursor');
+
+if((e.key==='Delete'||e.key==='Backspace')&&drawTool==='cursor'){
+if(selectedDrawing>=0){
+drawings.splice(selectedDrawing,1);
+selectedDrawing=-1;
+saveDrawings();
+renderDrawings();
+}
+}
+});
+
+initCharts();
+load();
+setInterval(refreshStats,15000);
+
+if('serviceWorker'in navigator){
+window.addEventListener('load',()=>{
+navigator.serviceWorker.register('./sw.js').catch(()=>{});
+});
+}
 </script>
-</body></html>
+</body>
+</html>
