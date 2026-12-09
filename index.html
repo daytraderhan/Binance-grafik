@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#10151d">
+<link rel="manifest" href="manifest.json">
+<title>Binance Grafik Terminali</title>
+<script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#171f2a;--line:#283444;--txt:#e8edf4;--muted:#93a2b5;--green:#19b887;--red:#e35d6a;--yellow:#e7b84b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px -apple-system,BlinkMacSystemFont,Arial}
+header{padding:12px 14px;background:#131b25;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+h1{font-size:15px;margin:0;font-weight:700}.status{font-size:11px;color:var(--yellow)}
+.toolbar{display:flex;gap:7px;padding:9px;overflow:auto;background:var(--panel);border-bottom:1px solid var(--line)}
+button,select{background:#202b39;color:var(--txt);border:1px solid #344255;border-radius:7px;padding:8px 10px;font-size:12px;white-space:nowrap}
+button.active{border-color:var(--green);color:var(--green)}
+#pricebar{padding:10px 13px;display:flex;align-items:baseline;gap:10px}#price{font-size:24px;font-weight:700}#change{font-size:12px}
+#chart{height:390px;width:100%}.panel{margin:8px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.metric small{display:block;color:var(--muted);font-size:10px;margin-bottom:4px}.metric b{font-size:13px}
+.section-title{font-size:12px;color:var(--muted);margin:0 0 8px}
+.book{display:grid;grid-template-columns:1fr 1fr;gap:10px;font:11px ui-monospace,monospace}.bookhead{color:var(--muted);display:flex;justify-content:space-between;margin-bottom:5px}.row{display:flex;justify-content:space-between;padding:2px 0}.bid{color:var(--green)}.ask{color:var(--red)}
+#liq{max-height:150px;overflow:auto;font-size:11px}.liqrow{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
+.note{font-size:10px;color:var(--muted);line-height:1.45}
+@media(min-width:700px){main{max-width:900px;margin:auto}#chart{height:520px}}
+</style>
+</head>
+<body>
+<header><h1>BINANCE GRAFİK TERMİNALİ</h1><span class="status" id="status">Bağlanıyor…</span></header>
+<div class="toolbar">
+<select id="symbol"><option>BTCUSDT</option><option>ETHUSDT</option><option>BNBUSDT</option><option>SOLUSDT</option><option>XRPUSDT</option><option>ADAUSDT</option><option>LINKUSDT</option><option>AVAXUSDT</option></select>
+<select id="tf"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option><option>1w</option></select>
+<button id="ema7" class="active">EMA 7</button><button id="ema25" class="active">EMA 25</button><button id="ema50" class="active">EMA 50</button>
+</div>
+<main>
+<div id="pricebar"><span id="price">—</span><span id="change">Binance USDⓈ-M</span></div>
+<div id="chart"></div>
+<div class="panel metrics">
+ <div class="metric"><small>OPEN INTEREST</small><b id="oi">—</b></div>
+ <div class="metric"><small>FUNDING</small><b id="funding">—</b></div>
+ <div class="metric"><small>SON İŞLEM</small><b id="lasttrade">—</b></div>
+</div>
+<div class="panel"><p class="section-title">EMİR DEFTERİ — İLK 10 KADEME</p><div class="book"><div><div class="bookhead"><span>ALICI</span><span>MİKTAR</span></div><div id="bids"></div></div><div><div class="bookhead"><span>SATICI</span><span>MİKTAR</span></div><div id="asks"></div></div></div></div>
+<div class="panel"><p class="section-title">GERÇEKLEŞEN LİKİDASYONLAR</p><div id="liq"><span class="note">Veri bekleniyor…</span></div><p class="note">Binance'in yayınladığı likidasyon olaylarıdır. Gelecekteki likidasyon seviyelerini veya tüm borsaların toplamını göstermez.</p></div>
+<div class="panel"><p class="section-title">RSI (14)</p><div id="rsi" style="height:100px"></div></div>
+<div class="panel"><p class="section-title">KULLANIM NOTU</p><p class="note">Veriler Binance USDⓈ-M Futures herkese açık piyasa akışlarından gelir; API anahtarı gerekmez. Emir defteri görünen limit emirlerini gösterir, kesin alım-satım taahhüdü değildir. Uygulama açıkken canlı güncellenir; iPhone arka planda uygulamayı askıya alırsa akış durabilir.</p></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let symbol='BTCUSDT',tf='15m', sockets=[], candles=[], candleSeries, volumeSeries, emaSeries={}, rsiSeries, chart, rsiChart, orderbook={bids:[],asks:[]}, toggles={7:true,25:true,50:true};
+const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
+function setStatus(s){$('status').textContent=s}
+function closeSockets(){sockets.forEach(s=>{try{s.close()}catch(e){}});sockets=[]}
+function ema(vals,p){let k=2/(p+1),out=[],prev=null;for(let v of vals){prev=prev===null?v:v*k+prev*(1-k);out.push(prev)}return out}
+function calcRSI(vals,p=14){let out=[],g=0,l=0;for(let i=0;i<vals.length;i++){if(i===0){out.push(50);continue}let d=vals[i]-vals[i-1],up=Math.max(d,0),dn=Math.max(-d,0);if(i<=p){g+=up/p;l+=dn/p}else{g=(g*(p-1)+up)/p;l=(l*(p-1)+dn)/p}out.push(l===0?100:100-100/(1+g/l))}return out}
+function initCharts(){
+ const common={layout:{background:{type:'solid',color:'#10151d'},textColor:'#93a2b5'},grid:{vertLines:{color:'#1d2936'},horzLines:{color:'#1d2936'}},rightPriceScale:{borderColor:'#283444'},timeScale:{borderColor:'#283444',timeVisible:true,secondsVisible:false},crosshair:{mode:1}};
+ chart=LightweightCharts.createChart($('chart'),{...common,width:$('chart').clientWidth,height:$('chart').clientHeight});
+ candleSeries=chart.addSeries(LightweightCharts.CandlestickSeries,{upColor:'#19b887',downColor:'#e35d6a',borderVisible:false,wickUpColor:'#19b887',wickDownColor:'#e35d6a'});
+ volumeSeries=chart.addSeries(LightweightCharts.HistogramSeries,{priceFormat:{type:'volume'},priceScaleId:''});volumeSeries.priceScale().applyOptions({scaleMargins:{top:.82,bottom:0}});
+ [7,25,50].forEach((p,i)=>emaSeries[p]=chart.addSeries(LightweightCharts.LineSeries,{color:['#e7b84b','#5aa7ff','#c58aff'][i],lineWidth:1,priceLineVisible:false,lastValueVisible:false}));
+ rsiChart=LightweightCharts.createChart($('rsi'),{...common,width:$('rsi').clientWidth,height:100,rightPriceScale:{borderColor:'#283444'},timeScale:{visible:false}});
+ rsiSeries=rsiChart.addSeries(LightweightCharts.LineSeries,{color:'#b78cff',lineWidth:2,priceLineVisible:false});rsiSeries.createPriceLine({price:70,color:'#e35d6a',lineStyle:2});rsiSeries.createPriceLine({price:30,color:'#19b887',lineStyle:2});
+ new ResizeObserver(()=>{chart.applyOptions({width:$('chart').clientWidth});rsiChart.applyOptions({width:$('rsi').clientWidth})}).observe($('chart'));
+}
+function updateIndicators(){
+ if(!candles.length)return;let closes=candles.map(x=>x.close),times=candles.map(x=>x.time);
+ [7,25,50].forEach(p=>{let vals=ema(closes,p);emaSeries[p].setData(vals.map((v,i)=>({time:times[i],value:v})));emaSeries[p].applyOptions({visible:toggles[p]})});
+ let r=calcRSI(closes);rsiSeries.setData(r.map((v,i)=>({time:times[i],value:v})));
+}
+async function load(){
+ closeSockets();candles=[];
+ setStatus('Veri alınıyor…');
+ try{
+ const res=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=500`);
+ if(!res.ok)throw Error('Binance veri hatası '+res.status);
+ const data=await res.json();
+ candles=data.map(k=>({time:Math.floor(k[0]/1000),open:+k[1],high:+k[2],low:+k[3],close:+k[4],volume:+k[5]}));
+ candleSeries.setData(candles);volumeSeries.setData(candles.map(c=>({time:c.time,value:c.volume,color:c.close>=c.open?'#194e43':'#542b35'})));
+ updateIndicators();chart.timeScale().fitContent();$('price').textContent=fmt(candles.at(-1).close);
+ connectStreams();refreshStats();setStatus('CANLI • Binance');
+ }catch(e){setStatus('Bağlantı hatası');console.error(e)}
+}
+function connectStreams(){
+ const s=symbol.toLowerCase();
+ const k=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@kline_${tf}`);sockets.push(k);
+ k.onmessage=e=>{let d=JSON.parse(e.data).k,t=Math.floor(d.t/1000),c={time:t,open:+d.o,high:+d.h,low:+d.l,close:+d.c,volume:+d.v};
+ let i=candles.findIndex(x=>x.time===t);if(i>=0)candles[i]=c;else candles.push(c);
+ candleSeries.update(c);volumeSeries.update({time:t,value:c.volume,color:c.close>=c.open?'#194e43':'#542b35'});
+ $('price').textContent=fmt(c.close);updateIndicators();
+ };
+ k.onclose=()=>setStatus('Grafik bağlantısı kesildi');
+ const depth=new WebSocket(`wss://fstream.binance.com/public/ws/${s}@depth10@500ms`);sockets.push(depth);
+ depth.onmessage=e=>{let d=JSON.parse(e.data);orderbook={bids:d.b||[],asks:d.a||[]};renderBook()};
+ const liq=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@forceOrder`);sockets.push(liq);
+ liq.onmessage=e=>{let d=JSON.parse(e.data).o;addLiq(d)};
+ const trade=new WebSocket(`wss://fstream.binance.com/market/ws/${s}@aggTrade`);sockets.push(trade);
+ trade.onmessage=e=>{let d=JSON.parse(e.data);$('lasttrade').textContent=(d.m?'Satış ':'Alış ')+fmt(d.p)+' • '+fmt(d.q)};
+ [k,depth,liq,trade].forEach(ws=>ws.onerror=()=>setStatus('Akış yeniden bağlanmalı'));
+}
+function renderBook(){
+ $('bids').innerHTML=orderbook.bids.slice(0,10).map(x=>`<div class="row bid"><span>${fmt(x[0])}</span><span>${fmt(x[1])}</span></div>`).join('');
+ $('asks').innerHTML=orderbook.asks.slice(0,10).map(x=>`<div class="row ask"><span>${fmt(x[0])}</span><span>${fmt(x[1])}</span></div>`).join('');
+}
+function addLiq(o){
+ let box=$('liq'),row=document.createElement('div');row.className='liqrow';
+ let side=o.S==='SELL'?'LONG tasfiye':'SHORT tasfiye';
+ row.innerHTML=`<span class="${o.S==='SELL'?'ask':'bid'}">${side}</span><span>${fmt(o.ap||o.p)} • ${fmt(o.z||o.q)} BTC</span><span>${new Date(o.T).toLocaleTimeString('tr-TR')}</span>`;
+ if(box.querySelector('.note'))box.innerHTML='';box.prepend(row);while(box.children.length>30)box.lastChild.remove();
+}
+async function refreshStats(){
+ try{let [oi,fr]=await Promise.all([fetch(`https://fapi.binance.com/fapi/v1/openInterest?symbol=${symbol}`).then(r=>r.json()),fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${symbol}`).then(r=>r.json())]);
+ $('oi').textContent=fmt(oi.openInterest);$('funding').textContent=(+fr.lastFundingRate*100).toFixed(4)+'%';
+ }catch(e){}
+}
+$('symbol').onchange=()=>{symbol=$('symbol').value;load()};
+$('tf').onchange=()=>{tf=$('tf').value;load()};
+[7,25,50].forEach(p=>$('ema'+p).onclick=()=>{toggles[p]=!toggles[p];$('ema'+p).classList.toggle('active',toggles[p]);emaSeries[p].applyOptions({visible:toggles[p]})});
+initCharts();load();setInterval(refreshStats,15000);
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body></html>
